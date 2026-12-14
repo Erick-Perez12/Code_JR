@@ -1,13 +1,95 @@
 import { CheckCircle2, ChevronRight, Search } from 'lucide-react';
-import { useState } from 'react';
-import type { LearningLevel, LearnConceptViewProps } from '../../types';
+import { useRef, useState } from 'react';
+import type { GeneratedLearningTopic, LearningLevel, LearningTopic, LearnConceptViewProps } from '../../types';
 import { MOCK_LEARNING } from '../../data/mockLearning';
+import { callCodeJRAI } from '../../services/aiService';
 
-export default function LearnConceptView({ level, setLevel, quizAnswer, setQuizAnswer, showToast }: LearnConceptViewProps) {
-  const data = MOCK_LEARNING.asyncAwait;
-  const [screen, setScreen] = useState('search');
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function parseGeneratedTopic(raw: string): GeneratedLearningTopic {
+  const cleaned = raw.trim().replace(/^\u0060{3}(?:json)?\s*/i, '').replace(/\s*\u0060{3}$/, '');
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('La respuesta de CODE JR no contiene un JSON válido.');
+
+  const parsed: unknown = JSON.parse(cleaned.slice(start, end + 1));
+  if (!isRecord(parsed) || !isRecord(parsed.quiz)) {
+    throw new Error('La lección recibida no tiene la estructura esperada.');
+  }
+
+  const { title, category, adaptedExplanation, realWorldAnalogy, projectCodeExample } = parsed;
+  const { question, options, correctIndex, feedbackExplanation } = parsed.quiz;
+  if (
+    typeof title !== 'string' || !title.trim() ||
+    typeof category !== 'string' || !category.trim() ||
+    typeof adaptedExplanation !== 'string' || !adaptedExplanation.trim() ||
+    typeof realWorldAnalogy !== 'string' || !realWorldAnalogy.trim() ||
+    typeof projectCodeExample !== 'string' || !projectCodeExample.trim() ||
+    typeof question !== 'string' || !question.trim() ||
+    !Array.isArray(options) || options.length !== 3 ||
+    !options.every((option) => typeof option === 'string' && option.trim()) ||
+    !Number.isInteger(correctIndex) || (correctIndex as number) < 0 || (correctIndex as number) > 2 ||
+    typeof feedbackExplanation !== 'string' || !feedbackExplanation.trim()
+  ) {
+    throw new Error('La lección recibida tiene campos incompletos o inválidos.');
+  }
+
+  return {
+    title: title.trim(),
+    category: category.trim(),
+    adaptedExplanation: adaptedExplanation.trim(),
+    realWorldAnalogy: realWorldAnalogy.trim(),
+    projectCodeExample: projectCodeExample.trim(),
+    quiz: {
+      question: question.trim(),
+      options: options as string[],
+      correctIndex: correctIndex as number,
+      feedbackExplanation: feedbackExplanation.trim()
+    }
+  };
+}
+
+function toLearningTopic(topic: GeneratedLearningTopic): LearningTopic {
+  const options = topic.quiz.options.map((text, index) => ({
+    id: String.fromCharCode(65 + index),
+    text,
+    correct: index === topic.quiz.correctIndex
+  }));
+  const correctOption = options[topic.quiz.correctIndex];
+
+  return {
+    title: topic.title,
+    simpleDef: topic.adaptedExplanation,
+    analogy: topic.realWorldAnalogy,
+    codeExample: topic.projectCodeExample,
+    quiz: {
+      question: topic.quiz.question,
+      options,
+      explanationCorrect: topic.quiz.feedbackExplanation,
+      explanationIncorrect: 'La respuesta correcta es «' + correctOption.text + '». ' + topic.quiz.feedbackExplanation
+    }
+  };
+}
+
+const levelLabels: Record<LearningLevel, string> = {
+  no_conozco: 'Principiante desde cero',
+  visto_no_entiendo: 'Lo he visto pero no lo entiendo',
+  conozco_basico: 'Conozco lo básico'
+};
+
+export default function LearnConceptView({ projectContext, level, setLevel, quizAnswer, setQuizAnswer, showToast }: LearnConceptViewProps) {
+  const [lesson, setLesson] = useState<LearningTopic | null>(null);
+  const [category, setCategory] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const lessonRequestId = useRef(0);
+  const [screen, setScreen] = useState<'search' | 'learning'>('search');
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeConcept, setActiveConcept] = useState(data.title);
+  const [lessonQuery, setLessonQuery] = useState('');
+  const [activeConcept, setActiveConcept] = useState('');
+  const data = lesson ?? MOCK_LEARNING.asyncAwait;
   const categories = ["JavaScript", "HTML", "CSS", "DOM", "APIs"];
   const suggestions = [
     { text: "Quiero entender por qué mi código espera antes de mostrar datos", concept: "async/await" },
@@ -15,13 +97,80 @@ export default function LearnConceptView({ level, setLevel, quizAnswer, setQuizA
     { text: "¿Cómo puedo esperar a que termine una operación?", concept: "async/await" }
   ];
 
-  const openConcept = (concept) => {
+  const loadLesson = async (concept: string, selectedLevel: LearningLevel) => {
+    const requestId = ++lessonRequestId.current;
+    setIsLoading(true);
+    setLoadError('');
+    setLesson(null);
+    setCategory('');
+    setQuizAnswer(null);
+
+    const projectFiles = ['index.html', 'style.css', 'script.js'].map((name) => ({
+      name,
+      content: projectContext.fileContents[name] ?? ''
+    }));
+    const prompt = [
+      'Genera una lección personalizada para CODE JR y responde únicamente con un objeto JSON válido, sin Markdown ni texto adicional.',
+      'Usa exactamente esta estructura: {"title":"...","category":"...","adaptedExplanation":"...","realWorldAnalogy":"...","projectCodeExample":"...","quiz":{"question":"...","options":["...","...","..."],"correctIndex":0,"feedbackExplanation":"..."}}.',
+      'El concepto o duda del usuario es: ' + concept,
+      'Adapta exactamente la profundidad de la explicación al nivel: ' + levelLabels[selectedLevel] + '.',
+      'El ejemplo de código debe ser limpio, correcto, breve y contextualizado al proyecto y a sus archivos actuales. Usa nombres, elementos, variables o tecnologías que realmente aparezcan en el proyecto cuando sean relevantes; si no hay código relacionado, crea un ejemplo pequeño conectado a su objetivo.',
+      'El quiz debe tener exactamente 3 opciones de texto y correctIndex debe ser 0, 1 o 2. feedbackExplanation debe explicar por qué la respuesta correcta lo es y ayudar a aprender.',
+      'No incluyas propiedades adicionales.'
+    ].join('\n\n');
+
+    try {
+      const raw = await callCodeJRAI(prompt, {
+        name: projectContext.name,
+        objective: projectContext.objective,
+        files: projectFiles
+      });
+      if (requestId !== lessonRequestId.current) return;
+      const generated = parseGeneratedTopic(raw);
+      setLesson(toLearningTopic(generated));
+      setCategory(generated.category);
+      setActiveConcept(generated.title);
+    } catch (error) {
+      if (requestId !== lessonRequestId.current) return;
+      const message = error instanceof Error ? error.message : 'No se pudo preparar la lección. Inténtalo de nuevo.';
+      setLoadError(message);
+      showToast(message, 'error');
+    } finally {
+      if (requestId === lessonRequestId.current) setIsLoading(false);
+    }
+  };
+
+  const openConcept = (concept: string, relatedConcept?: string) => {
     const selectedConcept = concept.trim();
     if (!selectedConcept) return;
     setActiveConcept(selectedConcept);
     setSearchTerm(selectedConcept);
     setQuizAnswer(null);
     setScreen('learning');
+    const requestConcept = relatedConcept
+      ? selectedConcept + '\nConcepto relacionado: ' + relatedConcept
+      : selectedConcept;
+    setLessonQuery(requestConcept);
+    void loadLesson(requestConcept, level);
+  };
+
+  const changeLevel = (nextLevel: LearningLevel) => {
+    if (nextLevel === level) return;
+    setLevel(nextLevel);
+    setQuizAnswer(null);
+    const concept = lessonQuery.trim() || searchTerm.trim() || activeConcept;
+    if (concept.trim()) void loadLesson(concept, nextLevel);
+  };
+
+  const backToSearch = () => {
+    lessonRequestId.current += 1;
+    setIsLoading(false);
+    setScreen('search');
+  };
+
+  const retryLesson = () => {
+    const concept = lessonQuery.trim() || searchTerm.trim() || activeConcept;
+    if (concept) void loadLesson(concept, level);
   };
 
   return (
@@ -53,7 +202,7 @@ export default function LearnConceptView({ level, setLevel, quizAnswer, setQuizA
               className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Search className="w-4 h-4" />
-              Buscar
+              Explorar
             </button>
           </form>
 
@@ -83,7 +232,7 @@ export default function LearnConceptView({ level, setLevel, quizAnswer, setQuizA
                 <button
                   key={suggestion.text}
                   type="button"
-                  onClick={() => openConcept(suggestion.concept)}
+                  onClick={() => openConcept(suggestion.text, suggestion.concept)}
                   className="w-full flex items-center justify-between gap-3 text-left p-4 rounded-xl bg-white border border-slate-200 text-sm text-slate-700 hover:border-emerald-300 hover:bg-emerald-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 active:scale-[0.99] transition-all"
                 >
                   <span>{suggestion.text}</span>
@@ -97,7 +246,7 @@ export default function LearnConceptView({ level, setLevel, quizAnswer, setQuizA
       <div className="max-w-4xl mx-auto space-y-4 animate-fade-in">
         <button
           type="button"
-          onClick={() => setScreen('search')}
+          onClick={backToSearch}
           className="inline-flex items-center px-3 py-2 rounded-lg text-xs font-semibold text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 transition-colors"
         >
           ← Volver a la búsqueda
@@ -106,7 +255,7 @@ export default function LearnConceptView({ level, setLevel, quizAnswer, setQuizA
       <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm space-y-5">
         <div className="flex items-center justify-between">
           <div>
-            <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider">Aprender Concepto</span>
+            <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider">{category ? 'Aprender Concepto · ' + category : 'Aprender Concepto'}</span>
             <h1 className="text-2xl font-bold text-slate-900 break-words">{activeConcept}</h1>
           </div>
           <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-xs font-semibold">
@@ -125,7 +274,7 @@ export default function LearnConceptView({ level, setLevel, quizAnswer, setQuizA
             ].map((item) => (
               <button
                 key={item.id}
-                onClick={() => setLevel(item.id as LearningLevel)}
+                onClick={() => changeLevel(item.id as LearningLevel)}
                 className={`p-2.5 rounded-lg border text-xs font-semibold text-center transition-all ${
                   level === item.id 
                     ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' 
@@ -138,6 +287,20 @@ export default function LearnConceptView({ level, setLevel, quizAnswer, setQuizA
           </div>
         </div>
 
+        {isLoading ? (
+          <div role="status" aria-live="polite" className="rounded-xl border border-emerald-200 bg-emerald-50 p-5 text-sm text-emerald-900">
+            <span className="mr-2 inline-block h-3 w-3 animate-spin rounded-full border-2 border-emerald-600 border-r-transparent align-[-2px]" />
+            CODE JR está preparando tu explicación y un ejemplo práctico...
+          </div>
+        ) : loadError ? (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">
+            <p>{loadError}</p>
+            <button type="button" onClick={retryLesson} className="rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500">
+              Reintentar
+            </button>
+          </div>
+        ) : lesson && (
+        <>
         {/* Junior Definition & Analogy */}
         <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-3">
           <h4 className="text-xs font-bold text-emerald-900 uppercase">Explicación Adaptada</h4>
@@ -195,6 +358,8 @@ export default function LearnConceptView({ level, setLevel, quizAnswer, setQuizA
           )}
 
         </div>
+        </>
+        )}
       </div>
       </div>
       )}

@@ -1,7 +1,12 @@
 import { BookOpen, Code2, AlertTriangle, Sparkles, ChevronRight, Play, Layers, RotateCcw, Compass } from 'lucide-react';
 import type { HomeViewProps } from '../../types';
+import ProjectRequiredNotice from '../../components/ProjectRequiredNotice';
 
-export default function HomeView({ setActiveTab, projectContext }: HomeViewProps) {
+export default function HomeView({ setActiveTab, projectContext, onCreateProject }: HomeViewProps) {
+  if (!projectContext) {
+    return <ProjectRequiredNotice onCreateProject={onCreateProject} title="Comienza creando tu primer proyecto" />;
+  }
+
   return (
     <div className="max-w-5xl mx-auto space-y-8">
       {/* Welcome Banner */}

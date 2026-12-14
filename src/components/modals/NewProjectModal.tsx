@@ -1,6 +1,7 @@
 import { X, FileText } from 'lucide-react';
 import { useState } from 'react';
 import type { NewProjectModalProps } from '../../types';
+import { createDefaultProject } from '../../data/mockProjects';
 
 export default function NewProjectModal({ onClose, onCreate }: NewProjectModalProps) {
   const [name, setName] = useState("");
@@ -17,7 +18,7 @@ export default function NewProjectModal({ onClose, onCreate }: NewProjectModalPr
   const handleSubmit = (event) => {
     event.preventDefault();
     if (!name.trim() || !objective.trim()) return;
-    onCreate({ name: name.trim(), objective: objective.trim(), technologies });
+    onCreate(createDefaultProject(name.trim(), objective.trim(), technologies));
   };
 
   return (

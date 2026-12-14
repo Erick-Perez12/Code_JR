@@ -1,8 +1,54 @@
 import { AlertTriangle } from 'lucide-react';
-import type { FixErrorViewProps } from '../../types';
-import { MOCK_RESPONSES } from '../../data/mockResponses';
+import { useState } from 'react';
+import type { FixDiagnosis, FixErrorViewProps } from '../../types';
+import { callCodeJRAI } from '../../services/aiService';
 
-export default function FixErrorView({ step, setStep, form, setForm, triggerAi, showToast, applyProjectCode }: FixErrorViewProps) {
+function parseFixDiagnosis(rawResponse: string, allowedFiles: string[]): Omit<FixDiagnosis, 'projectId'> {
+  const cleanedResponse = rawResponse.trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/, '');
+  const firstBrace = cleanedResponse.indexOf('{');
+  const lastBrace = cleanedResponse.lastIndexOf('}');
+  const jsonText = firstBrace >= 0 && lastBrace > firstBrace
+    ? cleanedResponse.slice(firstBrace, lastBrace + 1)
+    : cleanedResponse;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch {
+    throw new Error('CODE JR no devolvió un diagnóstico JSON válido. Inténtalo de nuevo.');
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    throw new Error('CODE JR no devolvió un diagnóstico válido. Inténtalo de nuevo.');
+  }
+
+  const response = parsed as Record<string, unknown>;
+  const targetFile = typeof response.targetFile === 'string'
+    ? response.targetFile.trim().replace(/\\/g, '/').split('/').pop() ?? ''
+    : '';
+  const requiredFields = ['problemTitle', 'diagnosis', 'currentCode', 'proposedCode', 'whyItChanged'] as const;
+  if (requiredFields.some((field) => typeof response[field] !== 'string' || !(response[field] as string).trim())) {
+    throw new Error('El diagnóstico recibido está incompleto. Inténtalo de nuevo.');
+  }
+  if (!allowedFiles.includes(targetFile)) {
+    throw new Error('CODE JR indicó un archivo que no pertenece al proyecto. Inténtalo de nuevo.');
+  }
+
+  return {
+    problemTitle: response.problemTitle as string,
+    diagnosis: response.diagnosis as string,
+    targetFile,
+    currentCode: response.currentCode as string,
+    proposedCode: response.proposedCode as string,
+    whyItChanged: response.whyItChanged as string
+  };
+}
+
+export default function FixErrorView({ projectContext, step, setStep, form, setForm, diagnosis, setDiagnosis, isAnalyzing, setIsAnalyzing, showToast, applyProjectCorrection }: FixErrorViewProps) {
+  const [isGuidedDetailsOpen, setIsGuidedDetailsOpen] = useState(false);
+  const [analysisError, setAnalysisError] = useState('');
   const guidedDetails = [
     form.expected.trim() ? `¿Qué esperabas? ${form.expected.trim()}` : "",
     form.actual.trim() ? `¿Qué ocurre realmente? ${form.actual.trim()}` : "",
@@ -10,6 +56,39 @@ export default function FixErrorView({ step, setStep, form, setForm, triggerAi, 
     form.errorMessage.trim() ? `Mensaje de consola: ${form.errorMessage.trim()}` : ""
   ].filter(Boolean);
   const completedProblem = [form.problem.trim(), ...guidedDetails].filter(Boolean).join("\n\n");
+
+  const analyzeProblem = async () => {
+    if (!completedProblem.trim()) {
+      showToast('Describe el problema o completa alguno de los detalles antes de analizarlo.', 'error');
+      return;
+    }
+
+    setIsAnalyzing(true);
+    setAnalysisError('');
+    setDiagnosis(null);
+    try {
+      const fileNames = projectContext.files;
+      const prompt = `Analiza esta falla reportada por un desarrollador junior y compara con los archivos del proyecto incluidos en el contexto.\n\nDescripción de la falla:\n${completedProblem}\n\nDevuelve únicamente un objeto JSON válido con estas propiedades: {"problemTitle":"título breve del error","diagnosis":"explicación clara, causal y adaptada para un desarrollador junior","targetFile":"nombre exacto del archivo afectado","currentCode":"fragmento exacto y contiguo del archivo actual que contiene el error","proposedCode":"fragmento corregido para reemplazar currentCode","whyItChanged":"explicación pedagógica del cambio"}. targetFile debe ser uno de: ${fileNames.join(', ')}. currentCode debe coincidir exactamente con un fragmento de ese archivo para permitir la sustitución segura. No incluyas Markdown ni texto fuera del JSON.`;
+      const rawResponse = await callCodeJRAI(prompt, {
+        name: projectContext.name,
+        objective: projectContext.objective,
+        files: fileNames.map((name) => ({
+          name,
+          content: projectContext.fileContents[name] ?? ''
+        }))
+      });
+      const parsedDiagnosis = parseFixDiagnosis(rawResponse, fileNames);
+      setDiagnosis({ ...parsedDiagnosis, projectId: projectContext.id });
+      setStep('diff');
+      showToast('✓ Análisis finalizado. Error localizado.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'No se pudo conectar con CODE JR. Inténtalo de nuevo.';
+      setAnalysisError(message);
+      showToast(message, 'error');
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -33,19 +112,28 @@ export default function FixErrorView({ step, setStep, form, setForm, triggerAi, 
             <p className="text-xs text-slate-500 mt-1">Cuéntalo con tus propias palabras. Si quieres, puedes agregar más detalles en las preguntas opcionales.</p>
           </div>
 
-          <div className="space-y-1.5">
-            <label htmlFor="fix-problem" className="text-xs font-bold text-slate-700 uppercase tracking-wider">Describe tu problema o pega tu código/error aquí</label>
-            <textarea
-              id="fix-problem"
-              rows={8}
-              value={form.problem}
-              onChange={(e) => setForm({ ...form, problem: e.target.value })}
-              className="w-full min-h-48 px-3.5 py-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-rose-300 focus:border-rose-400 resize-y"
-              placeholder={'Describe qué sucede, pega el código relacionado o copia aquí el mensaje de error.\n\nEjemplo: Al hacer clic en el botón no sucede nada. La consola muestra un error en addEventListener.'}
-            />
-          </div>
+          {!isGuidedDetailsOpen && (
+            <div className="space-y-1.5">
+              <label htmlFor="fix-problem" className="text-xs font-bold text-slate-700 uppercase tracking-wider">Describe tu problema o pega tu código/error aquí</label>
+              <textarea
+                id="fix-problem"
+                rows={8}
+                value={form.problem}
+                onChange={(e) => setForm({ ...form, problem: e.target.value })}
+                className="w-full min-h-48 px-3.5 py-3 rounded-lg border border-slate-300 bg-white text-sm text-slate-800 leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-rose-300 focus:border-rose-400 resize-y"
+                placeholder={'Describe qué sucede, pega el código relacionado o copia aquí el mensaje de error.\n\nEjemplo: Al hacer clic en el botón no sucede nada. La consola muestra un error en addEventListener.'}
+              />
+            </div>
+          )}
 
-          <details className="rounded-lg border border-slate-200 bg-slate-50">
+          <details
+            open={isGuidedDetailsOpen}
+            onToggle={(event) => {
+              const isOpen = event.currentTarget.open;
+              if (isGuidedDetailsOpen !== isOpen) setIsGuidedDetailsOpen(isOpen);
+            }}
+            className="rounded-lg border border-slate-200 bg-slate-50"
+          >
             <summary className="px-4 py-3 text-sm font-semibold text-slate-700 cursor-pointer hover:bg-slate-100 rounded-lg">
               🔍 Ayúdame a detallar el problema (Opcional)
             </summary>
@@ -109,31 +197,43 @@ export default function FixErrorView({ step, setStep, form, setForm, triggerAi, 
             </div>
           )}
 
+          {isAnalyzing && (
+            <div className="flex items-center gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-rose-900" role="status" aria-live="polite">
+              <div className="w-5 h-5 shrink-0 border-2 border-rose-600 border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+              <p className="text-sm">CODE JR está revisando tus archivos y diagnosticando el error...</p>
+            </div>
+          )}
+
+          {analysisError && !isAnalyzing && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 bg-rose-50 p-3.5 text-rose-900" role="alert">
+              <p className="text-sm">{analysisError}</p>
+              <button type="button" onClick={() => { void analyzeProblem(); }} className="rounded-md border border-rose-300 bg-white px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500">
+                Reintentar
+              </button>
+            </div>
+          )}
+
           <div className="pt-3 border-t border-slate-100 flex justify-end">
             <button
-              onClick={() => {
-                triggerAi(() => {
-                  setStep('diff');
-                  showToast("✓ Análisis finalizado. Error localizado.");
-                }, "Comparando selectores HTML vs listeners en JS...");
-              }}
-              className="px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg font-semibold text-sm transition-colors flex items-center space-x-2"
+              onClick={() => { void analyzeProblem(); }}
+              disabled={isAnalyzing}
+              className="px-6 py-2.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-60 disabled:cursor-wait text-white rounded-lg font-semibold text-sm transition-colors flex items-center space-x-2"
             >
               <AlertTriangle className="w-4 h-4" />
-              <span>Analizar problema</span>
+              <span>{isAnalyzing ? 'Analizando...' : 'Analizar problema'}</span>
             </button>
           </div>
         </div>
       )}
 
-      {step === 'diff' && (
+      {step === 'diff' && diagnosis && (
         <div className="space-y-6">
           <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm space-y-4">
             
             <div className="border-b border-slate-100 pb-3">
-              <h2 className="text-xl font-bold text-slate-900">Encontré el posible problema</h2>
+              <h2 className="text-xl font-bold text-slate-900">{diagnosis.problemTitle}</h2>
               <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                {MOCK_RESPONSES.fixError.diagnosis}
+                {diagnosis.diagnosis}
               </p>
             </div>
 
@@ -149,7 +249,7 @@ export default function FixErrorView({ step, setStep, form, setForm, triggerAi, 
                     <span className="w-2 h-2 rounded-full bg-rose-500"></span>
                   </div>
                   <pre className="font-mono text-xs text-slate-800 bg-white p-2.5 rounded border border-rose-200 overflow-x-auto">
-                    <code>{MOCK_RESPONSES.fixError.jsDiffCurrent}</code>
+                    <code>{diagnosis.currentCode}</code>
                   </pre>
                 </div>
 
@@ -160,7 +260,7 @@ export default function FixErrorView({ step, setStep, form, setForm, triggerAi, 
                     <span className="w-2 h-2 rounded-full bg-emerald-500"></span>
                   </div>
                   <pre className="font-mono text-xs text-slate-800 bg-white p-2.5 rounded border border-emerald-200 overflow-x-auto">
-                    <code>{MOCK_RESPONSES.fixError.jsDiffProposed}</code>
+                    <code>{diagnosis.proposedCode}</code>
                   </pre>
                 </div>
               </div>
@@ -169,13 +269,22 @@ export default function FixErrorView({ step, setStep, form, setForm, triggerAi, 
             {/* Why changed explanation */}
             <div className="p-3.5 bg-slate-100 rounded-lg border border-slate-200 text-xs text-slate-700 space-y-1">
               <span className="font-bold text-slate-900 block">¿Por qué cambió esto?</span>
-              <p>{MOCK_RESPONSES.fixError.whyChanged}</p>
+              <p>{diagnosis.whyItChanged}</p>
             </div>
 
             {/* Buttons */}
             <div className="flex flex-wrap gap-2 pt-3 border-t border-slate-100">
               <button 
-                onClick={() => applyProjectCode("script.js", MOCK_RESPONSES.fixError.jsDiffProposed, MOCK_RESPONSES.fixError.jsDiffCurrent)}
+                onClick={() => applyProjectCorrection(
+                  diagnosis.projectId,
+                  diagnosis.targetFile,
+                  diagnosis.currentCode,
+                  diagnosis.proposedCode,
+                  {
+                    intention: diagnosis.problemTitle,
+                    explanation: diagnosis.diagnosis + '\n\n' + diagnosis.whyItChanged
+                  }
+                )}
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-semibold transition-colors"
               >
                 Aplicar corrección

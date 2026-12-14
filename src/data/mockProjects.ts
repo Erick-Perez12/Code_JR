@@ -1,4 +1,5 @@
 import type { Project } from '../types';
+import { shortTextSummary } from '../utils/textSummary';
 
 export const createStarterFileContents = (projectName = "Mi proyecto", includeFixExample = false): Record<string, string> => ({
   "index.html": `<!DOCTYPE html>
@@ -46,6 +47,46 @@ const boton = document.querySelector("#menu");
 boton.addEventListener("click", toggleMenu);` : `// Aquí puedes comenzar a escribir la lógica de tu proyecto.`
 });
 
+export const createDefaultProject = (
+  name: string,
+  objective: string,
+  technologies = ["HTML", "CSS", "JavaScript"]
+): Project => {
+  const fileContents = createStarterFileContents(name);
+
+  return {
+    id: `project-${Date.now()}`,
+    name,
+    objective,
+    technologies,
+    files: Object.keys(fileContents),
+    fileContents,
+    unreadChanges: [],
+    changedLines: {},
+    currentTask: "Inicio del proyecto",
+    decisions: [
+      { id: 1, title: "Objetivo principal", desc: objective, status: "confirmed" },
+      { id: 2, title: "Tecnologías iniciales", desc: technologies.length ? technologies.join(" + ") : "Por definir", status: "confirmed" }
+    ],
+    history: [{
+      step: 1,
+      title: shortTextSummary('Proyecto ' + name),
+      date: "Ahora",
+      status: "Completado",
+      details: {
+        intention: objective,
+        explanation: "Se preparó la estructura inicial del proyecto con sus archivos base.",
+        files: Object.entries(fileContents).map(([fileName, code]) => ({
+          fileName,
+          explanation: "Archivo inicial creado para " + name + ".",
+          previousCode: "",
+          code
+        }))
+      }
+    }]
+  };
+};
+
 export const INITIAL_PROJECT_CONTEXT: Project = {
   id: "project-tienda-online",
   name: "Tienda Online",
@@ -53,6 +94,8 @@ export const INITIAL_PROJECT_CONTEXT: Project = {
   technologies: ["HTML5", "CSS3", "JavaScript (ES6+)"],
   files: ["index.html", "style.css", "script.js"],
   fileContents: createStarterFileContents("Tienda Online", true),
+  unreadChanges: [],
+  changedLines: {},
   currentTask: "Validación del formulario de registro",
   decisions: [
     { id: 1, title: "Tecnologías base", desc: "HTML + CSS + JavaScript Vanilla", status: "confirmed" },

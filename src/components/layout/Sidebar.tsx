@@ -1,7 +1,14 @@
-import { BookOpen, Code2, AlertTriangle, Sparkles, History, ChevronRight, FileText, Layers, Compass } from 'lucide-react';
+import { BookOpen, Code2, AlertTriangle, Sparkles, History, ChevronRight, FileText, Layers, Compass, FolderPlus } from 'lucide-react';
 import type { SidebarProps } from '../../types';
 
-export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
+export default function Sidebar({ activeTab, setActiveTab, projectContext, onOpenProjectFile, onCreateProject }: SidebarProps) {
+  const taskIsDisabled = !projectContext;
+  const taskClassName = (tab: string) => `w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+    taskIsDisabled
+      ? 'cursor-not-allowed opacity-50 text-slate-500'
+      : activeTab === tab ? 'bg-blue-600 text-white' : 'hover:bg-slate-800 text-slate-400 hover:text-slate-200'
+  }`;
+
   return (
     <>
       {/* SIDEBAR NAVIGATION                                   */}
@@ -47,13 +54,40 @@ export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
             <span>Mi Proyecto</span>
           </button>
 
+          {projectContext ? (
+            <div className="ml-5 space-y-0.5 border-l border-slate-700 py-1 pl-2" aria-label="Archivos del proyecto">
+              {projectContext.files.map((fileName) => {
+              const hasUnreadChanges = (projectContext.unreadChanges ?? []).includes(fileName);
+              return (
+                <button
+                  key={fileName}
+                  type="button"
+                  onClick={() => onOpenProjectFile(fileName)}
+                  className="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left font-mono text-[11px] transition-colors hover:bg-slate-800"
+                  aria-label={'Abrir archivo ' + fileName}
+                >
+                  <span className="text-slate-500" aria-hidden="true">└─</span>
+                  <span className={hasUnreadChanges ? 'truncate text-green-500' : 'truncate text-white'}>{fileName}</span>
+                </button>
+              );
+              })}
+            </div>
+          ) : (
+            <button type="button" onClick={onCreateProject} className="ml-5 flex w-[calc(100%-1.25rem)] items-center gap-2 rounded-lg border border-blue-700/60 bg-blue-950/50 px-3 py-2 text-left text-xs font-semibold text-blue-300 transition-colors hover:bg-blue-900/60">
+              <FolderPlus className="h-4 w-4" />
+              Crear primer proyecto
+            </button>
+          )}
+
           <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider px-3 py-1 mt-4">Tareas de Asistencia</div>
+          {taskIsDisabled && <p className="mx-2 mb-1 rounded-md border border-slate-700 bg-slate-800/70 px-2.5 py-2 text-[10px] leading-relaxed text-slate-400">Crea un proyecto primero para desbloquear estas tareas.</p>}
 
           <button
+            type="button"
+            disabled={taskIsDisabled}
+            title={taskIsDisabled ? 'Crea un proyecto primero' : undefined}
             onClick={() => setActiveTab('generate')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === 'generate' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
+            className={taskClassName('generate')}
           >
             <div className="flex items-center space-x-3">
               <Sparkles className="w-4 h-4 text-amber-400" />
@@ -63,10 +97,11 @@ export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
           </button>
 
           <button
+            type="button"
+            disabled={taskIsDisabled}
+            title={taskIsDisabled ? 'Crea un proyecto primero' : undefined}
             onClick={() => setActiveTab('fix')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === 'fix' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
+            className={taskClassName('fix')}
           >
             <div className="flex items-center space-x-3">
               <AlertTriangle className="w-4 h-4 text-rose-400" />
@@ -76,10 +111,11 @@ export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
           </button>
 
           <button
+            type="button"
+            disabled={taskIsDisabled}
+            title={taskIsDisabled ? 'Crea un proyecto primero' : undefined}
             onClick={() => setActiveTab('design')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === 'design' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
+            className={taskClassName('design')}
           >
             <div className="flex items-center space-x-3">
               <Layers className="w-4 h-4 text-cyan-400" />
@@ -89,10 +125,11 @@ export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
           </button>
 
           <button
+            type="button"
+            disabled={taskIsDisabled}
+            title={taskIsDisabled ? 'Crea un proyecto primero' : undefined}
             onClick={() => setActiveTab('learn')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === 'learn' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
+            className={taskClassName('learn')}
           >
             <div className="flex items-center space-x-3">
               <BookOpen className="w-4 h-4 text-emerald-400" />
@@ -102,10 +139,11 @@ export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
           </button>
 
           <button
+            type="button"
+            disabled={taskIsDisabled}
+            title={taskIsDisabled ? 'Crea un proyecto primero' : undefined}
             onClick={() => setActiveTab('review')}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === 'review' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
+            className={taskClassName('review')}
           >
             <div className="flex items-center space-x-3">
               <Code2 className="w-4 h-4 text-purple-400" />
@@ -117,10 +155,11 @@ export default function Sidebar({ activeTab, setActiveTab }: SidebarProps) {
           <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider px-3 py-1 mt-4">Auditoría & HCI</div>
 
           <button
+            type="button"
+            disabled={taskIsDisabled}
+            title={taskIsDisabled ? 'Crea un proyecto primero' : undefined}
             onClick={() => setActiveTab('history')}
-            className={`w-full flex items-center space-x-3 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-              activeTab === 'history' ? 'bg-blue-600 text-white' : 'hover:bg-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
+            className={taskClassName('history').replace('justify-between', 'space-x-3')}
           >
             <History className="w-4 h-4" />
             <span>Historial del Proyecto</span>

@@ -16,14 +16,15 @@ export default function Topbar({ projectContext, projects, activeProjectId, isPr
                 className="font-bold text-slate-900 text-sm flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 transition-colors"
               >
                 <span className="text-xs font-semibold px-2 py-1 bg-slate-100 text-slate-600 rounded border border-slate-200">Proyecto Activo:</span>
-                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
-                <span className="max-w-40 truncate">{projectContext.name}</span>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${projectContext ? 'bg-emerald-500' : 'bg-slate-300'}`}></span>
+                <span className="max-w-40 truncate">{projectContext?.name ?? 'Sin proyecto'}</span>
                 <ChevronDown className={`w-4 h-4 text-slate-500 transition-transform ${isProjectDropdownOpen ? 'rotate-180' : ''}`} />
               </button>
               {isProjectDropdownOpen && (
                 <div role="menu" className="absolute left-0 top-full mt-2 w-72 max-w-[90vw] bg-white border border-slate-200 rounded-xl shadow-xl p-2 z-40 animate-fade-in">
                   <p className="px-3 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">Proyectos guardados</p>
                   <div className="max-h-64 overflow-y-auto">
+                    {projects.length === 0 && <p className="px-3 py-3 text-xs text-slate-500">Todavía no hay proyectos. Crea uno para comenzar.</p>}
                     {projects.map((project) => (
                       <button
                         key={project.id}
@@ -55,15 +56,18 @@ export default function Topbar({ projectContext, projects, activeProjectId, isPr
             </div>
             <span className="text-slate-300">|</span>
             <span className="text-xs text-slate-500">
-              Tarea actual: <strong className="text-slate-700 font-medium">{projectContext.currentTask}</strong>
+              Tarea actual: <strong className="text-slate-700 font-medium">{projectContext?.currentTask ?? 'Crea un proyecto para comenzar'}</strong>
             </span>
           </div>
 
           <div className="flex items-center space-x-3">
             {/* Context Widget Button */}
             <button
+              type="button"
+              disabled={!projectContext}
+              title={!projectContext ? 'Crea un proyecto primero' : undefined}
               onClick={() => setIsContextModalOpen(true)}
-              className="flex items-center space-x-1.5 text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-colors"
+              className="flex items-center space-x-1.5 text-xs font-medium bg-blue-50 text-blue-700 border border-blue-200 px-3 py-1.5 rounded-lg hover:bg-blue-100 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Cpu className="w-3.5 h-3.5 text-blue-600" />
               <span>Lo que CODE JR recuerda</span>
