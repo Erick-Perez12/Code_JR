@@ -1,5 +1,6 @@
 import { BookOpen, Code2, AlertTriangle, Sparkles, History, ChevronRight, FileText, Layers, Compass, FolderPlus } from 'lucide-react';
 import type { SidebarProps } from '../../types';
+import codeJrIcon from '../../assets/icons/icono.jpeg';
 
 export default function Sidebar({ activeTab, setActiveTab, projectContext, onOpenProjectFile, onCreateProject }: SidebarProps) {
   const taskIsDisabled = !projectContext;
@@ -17,9 +18,7 @@ export default function Sidebar({ activeTab, setActiveTab, projectContext, onOpe
         {/* Brand Header */}
         <div className="p-4 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center text-white font-bold text-lg shadow-md shadow-blue-500/20">
-              C
-            </div>
+            <img src={codeJrIcon} alt="CODE JR" className="h-8 w-8 rounded-lg object-cover shadow-md shadow-blue-500/20 ring-1 ring-white/10" />
             <div>
               <span className="font-bold text-white tracking-wide text-base">CODE JR</span>
               <span className="text-[10px] block text-blue-400 font-medium -mt-1">Asistente HCI Junior</span>
@@ -152,7 +151,7 @@ export default function Sidebar({ activeTab, setActiveTab, projectContext, onOpe
             <ChevronRight className="w-3.5 h-3.5 opacity-50" />
           </button>
 
-          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider px-3 py-1 mt-4">Auditoría & HCI</div>
+          <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider px-3 py-1 mt-4">Auditoría</div>
 
           <button
             type="button"

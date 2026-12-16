@@ -156,7 +156,7 @@ export default function App() {
     setProjects((currentProjects) => [...currentProjects, newProject]);
     setActiveProjectId(newProject.id);
     setIsCreateProjectModalOpen(false);
-    setActiveTab('project');
+    setActiveTab('home');
     showToast(`✓ Proyecto '${newProject.name}' creado y seleccionado`);
   };
 
