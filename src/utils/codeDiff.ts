@@ -50,6 +50,69 @@ export function getChangedLineIndexes(previous: string, next: string): number[] 
   return Array.from(changed).sort((a, b) => a - b);
 }
 
+export function getChangedLineKinds(previous: string, next: string): { added: number[]; modified: number[] } {
+  if (previous === next) return { added: [], modified: [] };
+
+  const oldLines = previous ? previous.split('\n') : [];
+  const newLines = next ? next.split('\n') : [];
+  const added: number[] = [];
+  const modified: number[] = [];
+  const cellCount = (oldLines.length + 1) * (newLines.length + 1);
+
+  const classifyBlock = (oldStart: number, oldEnd: number, newStart: number, newEnd: number) => {
+    const oldCount = oldEnd - oldStart;
+    const newCount = newEnd - newStart;
+    const replacedCount = Math.min(oldCount, newCount);
+    for (let index = 0; index < replacedCount; index += 1) modified.push(newStart + index);
+    for (let index = newStart + replacedCount; index < newEnd; index += 1) added.push(index);
+  };
+
+  if (cellCount > 2_000_000) {
+    let prefix = 0;
+    while (prefix < oldLines.length && prefix < newLines.length && oldLines[prefix] === newLines[prefix]) prefix += 1;
+    let suffix = 0;
+    while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix && oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix += 1;
+    classifyBlock(prefix, oldLines.length - suffix, prefix, newLines.length - suffix);
+    return { added, modified };
+  }
+
+  const columns = newLines.length + 1;
+  const lcs = new Uint32Array(cellCount);
+  for (let oldIndex = oldLines.length - 1; oldIndex >= 0; oldIndex -= 1) {
+    for (let newIndex = newLines.length - 1; newIndex >= 0; newIndex -= 1) {
+      const cell = oldIndex * columns + newIndex;
+      lcs[cell] = oldLines[oldIndex] === newLines[newIndex]
+        ? lcs[(oldIndex + 1) * columns + newIndex + 1] + 1
+        : Math.max(lcs[(oldIndex + 1) * columns + newIndex], lcs[oldIndex * columns + newIndex + 1]);
+    }
+  }
+
+  const matches: Array<[number, number]> = [];
+  let oldIndex = 0;
+  let newIndex = 0;
+  while (oldIndex < oldLines.length && newIndex < newLines.length) {
+    if (oldLines[oldIndex] === newLines[newIndex]) {
+      matches.push([oldIndex, newIndex]);
+      oldIndex += 1;
+      newIndex += 1;
+    } else if (lcs[(oldIndex + 1) * columns + newIndex] >= lcs[oldIndex * columns + newIndex + 1]) {
+      oldIndex += 1;
+    } else {
+      newIndex += 1;
+    }
+  }
+
+  let oldCursor = 0;
+  let newCursor = 0;
+  matches.forEach(([matchedOld, matchedNew]) => {
+    classifyBlock(oldCursor, matchedOld, newCursor, matchedNew);
+    oldCursor = matchedOld + 1;
+    newCursor = matchedNew + 1;
+  });
+  classifyBlock(oldCursor, oldLines.length, newCursor, newLines.length);
+  return { added, modified };
+}
+
 export function getContextualLineIndexes(
   previous: string,
   next: string,

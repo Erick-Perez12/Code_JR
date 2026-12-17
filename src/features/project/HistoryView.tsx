@@ -1,12 +1,15 @@
 import type { HistoryViewProps } from '../../types';
 import { useState } from 'react';
 import type { HistoryStep } from '../../types';
+import ProjectKnowledgeMap from './ProjectKnowledgeMap';
 
 export default function HistoryView({ projectContext, showToast }: HistoryViewProps) {
   const [selectedStep, setSelectedStep] = useState<HistoryStep | null>(null);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
+
+      <ProjectKnowledgeMap projectContext={projectContext} />
 
       <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm space-y-4">
         <div>

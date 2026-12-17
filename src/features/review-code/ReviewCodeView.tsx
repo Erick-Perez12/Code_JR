@@ -2,13 +2,26 @@ import { Code2 } from 'lucide-react';
 import { useState } from 'react';
 import type { ReviewCodeViewProps } from '../../types';
 import { MOCK_RESPONSES } from '../../data/mockResponses';
+import CoConstructionFeedback from '../../components/CoConstructionFeedback';
 
-export default function ReviewCodeView({ selectedItem, setSelectedItem, triggerAi, showToast }: ReviewCodeViewProps) {
+export default function ReviewCodeView({ projectContext, setProjectContext, selectedItem, setSelectedItem, triggerAi, showToast }: ReviewCodeViewProps) {
   const [analyzed, setAnalyzed] = useState(false);
   const items = MOCK_RESPONSES.reviewCode;
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
+
+      <CoConstructionFeedback
+        understanding={selectedItem ? `${selectedItem.type}: ${selectedItem.summary}` : `Quieres revisar la calidad y claridad del código de ${projectContext.name}, cuyo objetivo es ${projectContext.objective}.`}
+        assumptions={[
+          'La revisión busca ayudarte a comprender los hallazgos y decidir qué cambiar.',
+          'Cada recomendación debe poder relacionarse con el código que ya tienes.'
+        ]}
+        actions={selectedItem
+          ? [selectedItem.juniorExp, selectedItem.recommendation]
+          : ['Agruparé los hallazgos por tipo para que sea más fácil explorarlos.', 'Al elegir un hallazgo, verás su explicación y una recomendación.']}
+        reason="Explicar cada recomendación junto con el hallazgo ayuda a aprender a evaluar el código por cuenta propia."
+      />
 
       <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm space-y-4">
         <div>
@@ -29,6 +42,36 @@ export default function ReviewCodeView({ selectedItem, setSelectedItem, triggerA
           onClick={() => {
             triggerAi(() => {
               setAnalyzed(true);
+              const step = Math.max(0, ...projectContext.history.map((item) => item.step)) + 1;
+              const title = 'Revisión de código';
+              const explanation = items.map((item) => `${item.type}: ${item.summary}\nExplicación: ${item.juniorExp}\nRecomendación: ${item.recommendation}`).join('\n\n');
+              setProjectContext({
+                ...projectContext,
+                currentTask: title,
+                history: [
+                  ...projectContext.history,
+                  {
+                    step,
+                    title,
+                    date: 'Ahora',
+                    status: 'Completado',
+                    details: {
+                      intention: 'Explorar la calidad, organización y accesibilidad del código.',
+                      explanation,
+                      files: []
+                    }
+                  }
+                ],
+                decisions: [
+                  ...projectContext.decisions,
+                  {
+                    id: Math.max(0, ...projectContext.decisions.map((decision) => decision.id)) + 1,
+                    title: 'Explorar hallazgos de código',
+                    desc: 'Se generó una revisión para explorar calidad, accesibilidad y recomendaciones.',
+                    status: 'confirmed' as const
+                  }
+                ]
+              });
               showToast("✓ Auditoría completada. 3 hallazgos.");
             }, "Analizando AST y reglas de accesibilidad...");
           }}

@@ -39,6 +39,56 @@ export interface HistoryStepDetails {
   files: HistoryFileChange[];
 }
 
+export type KnowledgeActionType = 'project' | 'feature' | 'fix' | 'design' | 'concept' | 'review';
+export type ConceptExplanationLevel = 'simple' | 'junior' | 'technical';
+
+export interface KnowledgeQuiz {
+  question: string;
+  options: string[];
+  correctIndex: number;
+  feedbackExplanation: string;
+}
+
+export interface WorkspaceProjectSnapshot {
+  files: string[];
+  fileContents: Record<string, string>;
+  unreadChanges: string[];
+  changedLines: Record<string, number[]>;
+  changeKinds: Record<string, LineChangeKinds>;
+  currentTask: string;
+  decisions: Decision[];
+  history: HistoryStep[];
+}
+
+export interface LineChangeKinds {
+  added: number[];
+  modified: number[];
+}
+
+export interface KnowledgeGraphNode {
+  id: string;
+  parentId: string | null;
+  createdAt: string;
+  prompt: string;
+  title: string;
+  actionType: KnowledgeActionType;
+  concept: string;
+  understanding: string;
+  assumptions: string[];
+  actionSummary: string;
+  explanation: string;
+  conceptExample: string;
+  quiz?: KnowledgeQuiz;
+  explanationLevel?: ConceptExplanationLevel;
+  filesModified: string[];
+  proposedFiles: GenerateFileChange[];
+  designOptions: GeneratedDesignOption[];
+  selectedDesignOption: DesignOptionKey | null;
+  committed: boolean;
+  sourceSnapshot: WorkspaceProjectSnapshot;
+  snapshot: WorkspaceProjectSnapshot;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -48,9 +98,12 @@ export interface Project {
   fileContents: Record<string, string>;
   unreadChanges: string[];
   changedLines: Record<string, number[]>;
+  changeKinds?: Record<string, LineChangeKinds>;
   currentTask: string;
   decisions: Decision[];
   history: HistoryStep[];
+  knowledgeGraph?: KnowledgeGraphNode[];
+  activeKnowledgeNodeId?: string | null;
 }
 
 export interface GenerateForm {
@@ -275,6 +328,7 @@ export interface ImproveDesignViewProps {
 
 export interface LearnConceptViewProps {
   projectContext: Project;
+  setProjectContext: (project: Project) => void;
   level: LearningLevel;
   setLevel: StateSetter<LearningLevel>;
   quizAnswer: QuizOption | null;
@@ -283,6 +337,8 @@ export interface LearnConceptViewProps {
 }
 
 export interface ReviewCodeViewProps {
+  projectContext: Project;
+  setProjectContext: (project: Project) => void;
   selectedItem: ReviewItem | null;
   setSelectedItem: StateSetter<ReviewItem | null>;
   triggerAi: SimulatedAction;

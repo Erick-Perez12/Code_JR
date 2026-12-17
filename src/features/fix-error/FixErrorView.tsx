@@ -2,6 +2,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useState } from 'react';
 import type { FixDiagnosis, FixErrorViewProps } from '../../types';
 import { callCodeJRAI } from '../../services/aiService';
+import CoConstructionFeedback from '../../components/CoConstructionFeedback';
 
 function parseFixDiagnosis(rawResponse: string, allowedFiles: string[]): Omit<FixDiagnosis, 'projectId'> {
   const cleanedResponse = rawResponse.trim()
@@ -104,6 +105,18 @@ export default function FixErrorView({ projectContext, step, setStep, form, setF
           <span className={step === 'diff' ? 'text-rose-600 font-bold' : ''}>2. Diagnóstico y Diff Visual</span>
         </div>
       </div>
+
+      <CoConstructionFeedback
+        understanding={diagnosis ? `${diagnosis.problemTitle}: ${diagnosis.diagnosis}` : completedProblem || 'Quieres encontrar la causa de un problema en tu proyecto.'}
+        assumptions={[
+          'Asumo que el comportamiento esperado es el que describes en el reporte.',
+          'La corrección debe conservar el comportamiento que ya funciona y limitarse al fragmento necesario.'
+        ]}
+        actions={diagnosis
+          ? [`Localicé el fragmento relacionado en ${diagnosis.targetFile}.`, diagnosis.whyItChanged]
+          : ['Contrasto el error con el código y los mensajes que compartiste.', 'Prepararé una explicación y un cambio pequeño que puedas revisar.']}
+        reason="Ver la causa junto con el fragmento que cambia ayuda a aprender a depurar y a evaluar la corrección antes de aplicarla."
+      />
 
       {step === 'form' && (
         <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm space-y-5">

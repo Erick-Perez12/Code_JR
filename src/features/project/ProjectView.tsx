@@ -1,6 +1,7 @@
 import { CheckCircle2, FileText, X } from 'lucide-react';
 import { useState } from 'react';
 import type { ProjectViewProps } from '../../types';
+import ProjectKnowledgeMap from './ProjectKnowledgeMap';
 
 export default function ProjectView({ projectContext, setProjectContext, showToast, onNewProject }: ProjectViewProps) {
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -62,6 +63,8 @@ export default function ProjectView({ projectContext, setProjectContext, showToa
           </div>
         </div>
       </div>
+
+      <ProjectKnowledgeMap projectContext={projectContext} />
 
       {/* Decisions Log */}
       <div className="bg-white rounded-xl p-6 border border-slate-200 shadow-sm space-y-4">

@@ -3,6 +3,8 @@ import { useRef, useState } from 'react';
 import type { GeneratedLearningTopic, LearningLevel, LearningTopic, LearnConceptViewProps } from '../../types';
 import { MOCK_LEARNING } from '../../data/mockLearning';
 import { callCodeJRAI } from '../../services/aiService';
+import { shortTextSummary } from '../../utils/textSummary';
+import CoConstructionFeedback from '../../components/CoConstructionFeedback';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -79,7 +81,7 @@ const levelLabels: Record<LearningLevel, string> = {
   conozco_basico: 'Conozco lo básico'
 };
 
-export default function LearnConceptView({ projectContext, level, setLevel, quizAnswer, setQuizAnswer, showToast }: LearnConceptViewProps) {
+export default function LearnConceptView({ projectContext, setProjectContext, level, setLevel, quizAnswer, setQuizAnswer, showToast }: LearnConceptViewProps) {
   const [lesson, setLesson] = useState<LearningTopic | null>(null);
   const [category, setCategory] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -130,6 +132,30 @@ export default function LearnConceptView({ projectContext, level, setLevel, quiz
       setLesson(toLearningTopic(generated));
       setCategory(generated.category);
       setActiveConcept(generated.title);
+      const intention = `Entender ${generated.title} al nivel ${levelLabels[selectedLevel]}.`;
+      const historyTitle = shortTextSummary('Aprender ' + generated.title) || 'Concepto aprendido';
+      const alreadyRecorded = projectContext.history.some((item) => item.title === historyTitle && item.details?.intention === intention);
+      if (!alreadyRecorded) {
+        const nextHistoryStep = Math.max(0, ...projectContext.history.map((item) => item.step)) + 1;
+        setProjectContext({
+          ...projectContext,
+          currentTask: historyTitle,
+          history: [
+            ...projectContext.history,
+            {
+              step: nextHistoryStep,
+              title: historyTitle,
+              date: 'Ahora',
+              status: 'Completado',
+              details: {
+                intention,
+                explanation: `Explicación: ${generated.adaptedExplanation}\n\nAnalogía: ${generated.realWorldAnalogy}\n\nEjemplo conectado al proyecto:\n${generated.projectCodeExample}`,
+                files: []
+              }
+            }
+          ]
+        });
+      }
     } catch (error) {
       if (requestId !== lessonRequestId.current) return;
       const message = error instanceof Error ? error.message : 'No se pudo preparar la lección. Inténtalo de nuevo.';
@@ -175,6 +201,21 @@ export default function LearnConceptView({ projectContext, level, setLevel, quiz
 
   return (
     <div className="max-w-5xl mx-auto">
+      <div className="mb-5">
+        <CoConstructionFeedback
+          understanding={lesson ? `${lesson.title}: ${lesson.simpleDef}` : searchTerm || 'Quieres entender un concepto y conectarlo con tu proyecto.'}
+          assumptions={[
+            `Ajustaré la explicación al nivel “${levelLabels[level]}”.`,
+            'Usaré el objetivo y el código del proyecto para proponer un ejemplo cercano.'
+          ]}
+          actions={lesson
+            ? ['Preparé una explicación, una analogía y un ejemplo contextual.', 'Te propuse una pregunta para comprobar lo aprendido.']
+            : isLoading
+              ? ['Estoy consultando el concepto y los archivos del proyecto.', 'Estoy preparando una explicación y un ejemplo a tu nivel.']
+              : ['Puedes buscar con una pregunta abierta o elegir un tema.', 'Conectaré el ejemplo con el objetivo de tu proyecto.']}
+          reason="Relacionar el concepto con tu propio código ayuda a construir conocimiento que puedas reutilizar."
+        />
+      </div>
       {screen === 'search' ? (
         <div className="max-w-3xl mx-auto space-y-5 animate-fade-in">
           <div className="text-center space-y-2 py-4">

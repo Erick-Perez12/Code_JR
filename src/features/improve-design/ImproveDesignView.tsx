@@ -4,6 +4,7 @@ import type { SyntheticEvent } from 'react';
 import type { DesignOptionKey, DesignPreviewLayout, GeneratedDesignOption, ImproveDesignViewProps } from '../../types';
 import { callCodeJRAI } from '../../services/aiService';
 import { shortTextSummary } from '../../utils/textSummary';
+import CoConstructionFeedback from '../../components/CoConstructionFeedback';
 
 const OPTION_KEYS: DesignOptionKey[] = ['A', 'B', 'C'];
 const BASE_FILES = ['index.html', 'style.css', 'script.js'] as const;
@@ -409,6 +410,15 @@ export default function ImproveDesignView({
       fileContents: updatedContents,
       files: updatedFiles,
       currentTask: shortIntention,
+      decisions: [
+        ...projectContext.decisions,
+        {
+          id: Math.max(0, ...projectContext.decisions.map((decision) => decision.id)) + 1,
+          title: shortTextSummary('Elegir ' + option.label) || 'Diseño seleccionado',
+          desc: `${intention} ${option.summary}`,
+          status: 'confirmed' as const
+        }
+      ],
       history: [
         ...projectContext.history,
         {
@@ -437,6 +447,19 @@ export default function ImproveDesignView({
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">
+      <CoConstructionFeedback
+        understanding={selectedData?.summary || visibleDesignNotes.trim() || (selectedAspects.length ? `Quieres mejorar: ${selectedAspects.join(', ')}.` : `Quieres adaptar el diseño de ${projectContext.name} a su objetivo: ${projectContext.objective}`)}
+        assumptions={[
+          'Mantendré la estructura y los comportamientos actuales salvo que tu solicitud pida cambiarlos.',
+          'Alinearé los estilos con los elementos que existen en index.html.'
+        ]}
+        actions={selectedData
+          ? [`Comparé tres propuestas y seleccionaste ${selectedData.label}.`, selectedData.summary]
+          : analyzed
+            ? ['Generé tres alternativas para comparar en esta sesión.', 'Puedes previsualizarlas antes de aplicar una.']
+            : ['Reviso tus criterios y los archivos HTML y CSS.', 'Prepararé alternativas que puedas comparar antes de aplicar cambios.']}
+        reason="Comparar alternativas hace visibles los efectos de cada decisión de diseño antes de modificar los archivos."
+      />
       <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <div>
           <h2 className="text-xl font-bold text-slate-900">¿Qué quieres mejorar en tu diseño?</h2>
